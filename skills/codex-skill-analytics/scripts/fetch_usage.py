@@ -28,7 +28,7 @@ ALLOWED_PATHS = frozenset((PROFILE_PATH, SKILL_PATH, PLUGIN_PATH))
 MAX_WINDOW_DAYS = 365
 ITEM_LIMIT = 1000
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 VIEWS = (
     "current",
     "user",
@@ -445,6 +445,28 @@ def _installation(
     }
 
 
+def _managed_repositories(root: Path, warnings: list[str]) -> dict[str, str]:
+    """Associate exact global install paths with safe GitHub slugs only."""
+    lock = root.parent / ".skill-lock.json"
+    if not lock.is_file():
+        return {}
+    try:
+        entries = require_dict(_read_json(lock).get("skills"), "skill lock")
+    except (UsageAnalyticsError, UnicodeError):
+        warnings.append("Skill lock unavailable. Standalone repository attribution is unknown.")
+        return {}
+    repositories = {}
+    for name, entry in entries.items():
+        if not isinstance(entry, dict) or entry.get("sourceType") != "github":
+            continue
+        slug = entry.get("source")
+        if not isinstance(slug, str) or not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", slug):
+            continue
+        # skillPath names the upstream folder, which can differ from the installed name.
+        repositories[name] = slug
+    return repositories
+
+
 def discover_inventory(
     *,
     codex_home: Path | None = None,
@@ -469,6 +491,7 @@ def discover_inventory(
     skill_entries = _skill_config_entries(config)
     installations: list[dict[str, Any]] = []
 
+    repositories = _managed_repositories(resolved_agents, warnings)
     roots = ((resolved_agents, "user"), (resolved_home / "skills", "user"))
     seen_paths: set[Path] = set()
     for root, default_source in roots:
@@ -486,15 +509,19 @@ def discover_inventory(
             if not base_name or not _skill_enabled(base_name, path, skill_entries):
                 continue
             source = "system" if ".system" in path.parts else default_source
-            installations.append(
-                _installation(
-                    name=base_name,
-                    base_name=base_name,
-                    namespace=None,
-                    source=source,
-                    path=path,
-                )
+            installation = _installation(
+                name=base_name,
+                base_name=base_name,
+                namespace=None,
+                source=source,
+                path=path,
             )
+            if source == "user":
+                installation["current_repository"] = (
+                    repositories.get(base_name)
+                    if path == resolved_agents / base_name / "SKILL.md" else None
+                )
+            installations.append(installation)
 
     for root, marketplace, plugin_identifier in _plugin_roots(resolved_home, config):
         manifest_path = _select_plugin_manifest(root)
@@ -611,6 +638,10 @@ def discover_inventory(
                     distributions[0] if len(distributions) == 1 else "multiple"
                 ),
                 "distributions": distributions,
+                "current_repository": (
+                    grouped_installations[0].get("current_repository")
+                    if len(grouped_installations) == 1 else None
+                ),
                 "invocation_mode": (
                     invocation_modes[0] if len(invocation_modes) == 1 else "mixed"
                 ),
@@ -830,8 +861,9 @@ def collect_metric(
         "returned_start_date": min(returned_dates) if returned_dates else None,
         "returned_end_date": max(returned_dates) if returned_dates else None,
         "returned_day_count": len(returned_dates),
+        "requested_day_count": (end - start).days + 1,
         "data_freshness": max(freshness_values) if freshness_values else None,
-        "complete_for_returned_days": other_count == 0,
+        "complete_for_returned_days": bool(returned_dates) and other_count == 0,
         "other_invocations": other_count,
         "other_daily": [row for item in other_items for row in item["daily"]],
         "items": named_items,
@@ -941,7 +973,9 @@ def build_warnings(
         returned_start = metric.get("returned_start_date")
         if returned_start is None:
             warnings.append(f"The {kind} endpoint returned no dated rows.")
-    if any(not metric["complete_for_returned_days"] for metric in metrics.values()):
+        elif metric["returned_day_count"] < metric["requested_day_count"]:
+            warnings.append(f"Only some requested dates were returned for {kind}.")
+    if any(metric["other_invocations"] for metric in metrics.values()):
         warnings.append(
             "Named-item counts are truncated because at least one response retained an Other bucket."
         )
@@ -1149,7 +1183,7 @@ def render_report(report: dict[str, Any], *, details: bool = False) -> dict[str,
             "coverage": {
                 key: metric[key]
                 for key in (
-                    "returned_start_date", "returned_end_date", "returned_day_count",
+                    "returned_start_date", "returned_end_date", "returned_day_count", "requested_day_count",
                     "data_freshness", "complete_for_returned_days", "other_invocations",
                 )
             },
@@ -1171,7 +1205,7 @@ def compact_item(item: dict[str, Any]) -> dict[str, Any]:
         for key in (
             "id", "name", "count", "active_days", "first_observed", "last_used",
             "uses_last_30_days", "current_available", "observation_status",
-            "distribution", "invocation_mode",
+            "distribution", "invocation_mode", "current_repository",
         )
         if key in item
     }
@@ -1190,7 +1224,7 @@ def compact_item(item: dict[str, Any]) -> dict[str, Any]:
                 for key in (
                     "distribution", "marketplace", "plugin_identifier",
                     "plugin_display_name", "plugin_author", "plugin_repository",
-                    "plugin_website", "invocation_mode",
+                    "plugin_website", "invocation_mode", "current_repository",
                 )
                 if entry.get(key) is not None
             }

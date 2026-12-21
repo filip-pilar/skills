@@ -10,12 +10,13 @@ view and its coverage. Selected totals exclude the endpoint's `Other` bucket.
   actually present in the response.
 - `first_observed` is the first invocation in returned daily telemetry, not an
   installation date.
-- A zero is an exact-name count for the returned period. It does not establish
-  pre-period behavior.
+- The inventory adds zero rows for missing names. An overflow bucket or
+  missing dates can hide use. Compare `returned_day_count` with
+  `requested_day_count` even if the first and last dates match.
 - The endpoints expose calendar-day aggregates, not timestamps, tasks, prompts,
   activation mode, or result quality.
-- `complete_for_returned_days` means no `Other` overflow bucket remained on the
-  returned days. It says nothing about dates the endpoint did not return.
+- `complete_for_returned_days` means at least one date was returned and no
+  `Other` overflow bucket remained. It says nothing about missing dates.
 
 ## Inventory and provenance
 
@@ -35,9 +36,16 @@ Installation classes are:
 
 Use `distribution` and installation metadata for provenance, not filesystem
 paths. Keep distinct `plugin_identifier` values distinguishable; prefer manifest
-display names for labels. A standalone user installation has no recorded upstream
-URL. `multiple` distributions and `mixed` invocation modes indicate differing
+display names for labels. `multiple` distributions and `mixed` invocation modes indicate differing
 installations; inspect their individual metadata before recommending changes.
+
+For a single standalone install at `~/.agents/skills/<name>/SKILL.md`,
+`current_repository` uses the GitHub slug from `~/.agents/.skill-lock.json`
+when the lock key, local directory and declared name agree. The upstream
+folder can have a different name. Unmanaged copies, ambiguous groups and
+unsupported sources have no attributed repository.
+This is the recorded source of a current package. It does not prove who wrote
+its content, that the files remain unmodified, or which copy produced a past call.
 
 A remote install marker establishes that a plugin is active. It does not record
 who installed it or whether it came from onboarding, a recommendation, or an

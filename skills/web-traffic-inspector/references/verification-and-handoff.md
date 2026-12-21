@@ -4,6 +4,9 @@ Verify a useful domain result from the final loopback origin and a relevant
 failure. Use original evidence or synthetic/intercepted responses when replay
 would repeat a side effect. Check the controls and customized request/rendering
 paths actually used; reuse evidence for unchanged generated guards.
+With a synthetic unrelated field in the source, check the companion response,
+rendered result and copied/downloaded evidence for accidental disclosure.
+Check that failures and oversized results expose no raw bodies or previews.
 
 For companions, verify the startup/authentication path and fixed target. For page
 extraction, run the completed recipe in the execution browser, including its

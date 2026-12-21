@@ -18,12 +18,21 @@ first. Use `--view user` for standalone user skills, `--kind plugins` for plugin
 and `--help` for other views, dates, and sorting. `--details` returns full
 histories, inventory, and diagnostics when needed.
 
+For “skills I installed”, use `--view user`. For “skills from my repo”, match
+`current_repository` to the known owner/repository in that view. It describes
+the current install only. A null value means unknown or ambiguous. Never infer
+authorship or historical origin from installation class or a matching name.
+
 Present the requested result with its returned date coverage. Include counts,
 recency, active days, and invocation policy where useful; keep installation
 sources distinguishable without exposing local paths in ordinary reports.
 `invocation_mode` describes configured permission for automatic selection, not
 how past calls were invoked. Inventory describes local installations, not which
 skills are exposed to this chat.
+
+Check requested versus returned days and the `Other` bucket. Describe a zero as
+“no named use returned in this coverage”. If no dates came back, report missing
+coverage. Never infer that a skill was never used.
 
 Counts do not establish quality or justify removal by themselves. Skill and
 plugin totals overlap: never add them or assign plugin counts to skills without

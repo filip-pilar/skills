@@ -19,9 +19,8 @@ Run the bundled helper on the Apple Silicon Mac:
 python3 <skill-dir>/scripts/transcribe.py 'URL_OR_LOCAL_FILE'
 ```
 
-It uses the same Parakeet Unified EN 0.6B / FluidAudio CoreML pipeline, cache,
-and transcript destination as Transcribe, without requiring that skill to be
-installed. Read [runtime.md](references/runtime.md) for dependencies and recovery.
+The helper runs Parakeet Unified EN 0.6B locally through FluidAudio CoreML.
+Read [runtime.md](references/runtime.md) for dependencies and recovery.
 Recognize actual audio; never substitute subtitles, a video description, or a
 different transcription service. Matching completed transcripts are reused.
 
@@ -39,10 +38,12 @@ distinctions, or caveats necessary to understand it. Prioritize those over an
 exhaustive recap. Preserve speaker attribution and uncertainty; distinguish what
 the recording claims from what it establishes. Honor a requested focus or audience.
 
-Base the explanation on the spoken content. Do not claim to have inspected video
-visuals from audio alone. When a crucial point depends on a slide or demonstration,
-inspect the relevant source frames if available, or state the missing visual
-context. Generated illustrations are explanations, not recovered source frames.
+When a point depends on a slide or demo, use word timings in `recognition.json`
+to inspect the relevant moments in the original video. Use local frames or the
+host's video tool for an already uploaded or explicitly authorized recording.
+Passing a local path to a remote tool can upload it. URL transcription retains
+only audio. If visuals are unavailable, say what remains unverified. Distinguish
+source observations from generated illustrations.
 
 Read [visual-explainers.md](references/visual-explainers.md). Use Codex's built-in
 image generation; choose the visual structure and image count to fit the material.

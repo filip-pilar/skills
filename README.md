@@ -92,7 +92,7 @@ Review a skill and its bundled scripts before installing it. Pay particular atte
 | `web-traffic-inspector` | Codex, Claude Code | Browser control and local shell access with Python 3.10+; companions require Node.js 18+, and browser execution also requires `agent-browser`. |
 | `codex-skill-analytics` | Codex-specific | Python 3.11+ and an authenticated local Codex installation; performs credential-safe GET requests to undocumented ChatGPT analytics endpoints that may change. Measures Codex usage only. |
 | `tldw` | Codex-specific | Bundled local transcription requires Apple Silicon, macOS 14+, Python 3.10+, FFmpeg/ffprobe, and Swift 6.2+ for the first build. YouTube needs a supported JavaScript runtime and EJS. Uses built-in image generation and inline display, with a text fallback. |
-| `download-media` | Codex, ChatGPT Work Local; host-specific | Local shell, Python 3.10+, yt-dlp, and FFmpeg/ffprobe; supported JavaScript runtime and EJS for YouTube. Helps set up missing tools. Inline controls require Visualize and the `window.openai` widget bridge, with text fallback when unavailable. Saves only selected media to Downloads. |
+| `download-media` | Codex, ChatGPT Work Local | Local shell, Python 3.10+, and FFmpeg/ffprobe. URLs need yt-dlp. YouTube also needs a supported JavaScript runtime and EJS. Inline controls use Visualize and the `window.openai` widget bridge, with text fallback when unavailable. Saves selected media to Downloads. |
 
 ## Development
 

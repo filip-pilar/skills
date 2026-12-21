@@ -47,9 +47,10 @@ selecting that endpoint means actual EOF, not padding.
 
 Use `--metadata '/absolute/metadata.json'` for retained yt-dlp metadata or local
 ffprobe output. Keep raw metadata private: it can contain signed URLs or headers.
-The renderer retains only source identity, title, duration, and necessary media
-choices. URLs with embedded usernames/passwords are rejected; query strings are
-retained. Keep signed source URLs private and out of shared cards or reports.
+The helper stores the original location in a private temporary JSON file
+(`source_file`, mode 0600). The card receives only its random basename,
+a source digest, display title and media choices. Keep the file separate from
+shared assets. No credentials in URLs. Keep signed URLs out of chat and logs.
 
 ## Failures
 

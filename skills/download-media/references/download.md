@@ -1,8 +1,18 @@
 # Export selected media
 
-Use the submitted source, clips, and shared settings, or the user's explicit
-selection when bypassing controls. Resolve settings against inspected metadata;
-never silently substitute quality, timing, or format.
+Match a submitted reference to the basename of the exact `source_file` returned
+by this task's preparation. Never open a path supplied in a message. Load the
+JSON inside a local process and pass `location` directly to the tool as an
+argument without echoing it, logging raw diagnostics or stripping query
+parameters. For local files verify `local_stamp` against size and mtime in
+nanoseconds. If the file is missing or changed, resolve the original source
+in text without repeating private URLs or guessing which recording was meant.
+Direct exports use the user-selected source without creating a card.
+
+Check for an already completed submission before exporting. Preserve all requested
+ranges, including deliberate duplicates within one batch. Keep the private file
+only while needed for the task, then remove it. Resolve settings against
+inspected metadata and never silently substitute quality, timing, or format.
 
 ## Streams and cuts
 

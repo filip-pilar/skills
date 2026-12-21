@@ -6,10 +6,12 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
-from urllib.parse import urlsplit
+import tempfile
+from urllib.parse import unquote, urlsplit
 
 SKILL = Path(__file__).resolve().parents[1]
 TEMPLATE = SKILL / 'assets' / 'controls.html'
@@ -17,7 +19,10 @@ MARKER = '/*__DOWNLOAD_MEDIA_SOURCE__*/null'
 
 
 def run(args):
-    result = subprocess.run(args, capture_output=True, text=True, timeout=120)
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f'{Path(args[0]).name} inspection timed out.') from None
     if result.returncode:
         # Error output can include signed URLs/headers: keep it out of stdout.
         raise ValueError(f'{Path(args[0]).name} inspection failed (exit {result.returncode}); '
@@ -46,7 +51,7 @@ def integer(value):
 def location(value):
     parsed = urlsplit(value)
     if parsed.scheme in ('http', 'https'):
-        if not parsed.hostname or parsed.username or parsed.password:
+        if not parsed.hostname or parsed.username is not None or parsed.password is not None:
             raise ValueError('Use an HTTP(S) source without embedded login credentials.')
         return 'url', value
     if '://' in value:
@@ -77,10 +82,27 @@ def local_metadata(raw, path):
                         'acodec': codec if kind == 'audio' else 'none',
                         'height': stream.get('height'), 'ext': ext})
     stat = Path(path).stat()
-    return {'id': hashlib.sha256(path.encode()).hexdigest()[:16],
-            'extractor_key': 'local', 'title': Path(path).stem,
+    return {'title': Path(path).stem,
             'duration': duration, 'formats': formats,
             '_local_stamp': [stat.st_size, stat.st_mtime_ns]}
+
+
+def display_title(raw, kind, source_location):
+    title = raw.get('title')
+    if not isinstance(title, str) or not title.strip():
+        return 'Media'
+    if kind == 'url':
+        # Extractors sometimes use a URL or its query as the title.
+        decoded = unquote(title)
+        if re.search(r'://|[?&#]\S*=', decoded):
+            return 'Media'
+        for url in (source_location, raw.get('webpage_url')):
+            if isinstance(url, str) and urlsplit(url).query:
+                # Only expose a title for recognized public video selectors.
+                if any(part.partition('=')[0] not in {'v', 't', 'start', 'end', 'list', 'index'}
+                       for part in urlsplit(url).query.split('&')):
+                    return 'Media'
+    return title
 
 
 def build_source(raw, kind, source_location, settings=None):
@@ -127,19 +149,9 @@ def build_source(raw, kind, source_location, settings=None):
         audio_formats += [{'id': 'mp3', 'label': 'MP3' if native_mp3 else 'MP3 · convert', 'ext': 'mp3', 'audio': 'MP3'},
                           {'id': 'wav', 'label': 'WAV · PCM', 'ext': 'wav', 'audio': 'PCM'}]
     content = (['video-audio', 'video', 'audio'] if videos and audios else ['video'] if videos else ['audio'])
-    canonical = raw.get('webpage_url') if kind == 'url' else None
-    if canonical:
-        p = urlsplit(str(canonical))
-        if p.scheme not in ('https', 'http') or not p.hostname or p.username or p.password:
-            canonical = None
-    canonical = canonical or (source_location if kind == 'url' else None)
-    provider = str(raw.get('extractor_key') or raw.get('extractor') or 'media')
-    identifier = f'{provider}:{raw.get("id") or hashlib.sha256(source_location.encode()).hexdigest()[:16]}'
-    # A digest identifies state; the saved widget state contains no source URL.
-    key = hashlib.sha256(json.dumps([identifier, source_location, raw.get('_local_stamp')]).encode()).hexdigest()
-    source = {'id': identifier, 'key': key, 'kind': kind, 'url': canonical,
-              'local_path': source_location if kind == 'local' else None,
-              'title': str(raw.get('title') or raw.get('id') or 'Media'),
+    identity = [source_location, raw.get('id'), raw.get('_local_stamp')]
+    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    source = {'key': key, 'title': display_title(raw, kind, source_location),
               'duration': end, 'media_duration': duration, 'available_content': content,
               'video_formats': video_formats, 'audio_formats': audio_formats}
     initial = {'clips': [{'id': 1, 'start': 0, 'end': end}], 'active': 1, 'nextId': 2,
@@ -218,15 +230,28 @@ def main():
             raw = local_metadata(raw, source_location)
         settings = json.loads(args.settings.read_text(encoding='utf-8')) if args.settings else None
         source = build_source(raw, kind, source_location, settings)
-        html = render(source)
         output.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-            handle.write(html)
-        print(json.dumps({'status': 'prepared', 'html': str(output), 'title': source['title'],
+        # Only the opaque basename crosses the widget bridge. Keep query strings
+        # intact for the downloader, outside the rendered asset.
+        fd, name = tempfile.mkstemp(prefix='download-media-', suffix='.json')
+        private = Path(name)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                json.dump({'kind': kind, 'location': source_location, 'key': source['key'],
+                           'local_stamp': raw.get('_local_stamp') if kind == 'local' else None}, handle)
+            source['reference'] = private.name
+            html = render(source)
+            fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                handle.write(html)
+        except BaseException:
+            private.unlink(missing_ok=True)
+            raise
+        print(json.dumps({'status': 'prepared', 'html': str(output), 'source_file': str(private),
+                          'title': source['title'],
                           'duration_seconds': source['duration'], 'content': source['available_content'],
                           'video_formats': source['video_formats'], 'audio_formats': source['audio_formats']}))
-    except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+    except (ValueError, OSError) as exc:
         print(f'prepare: {exc}', file=sys.stderr)
         return 1
     return 0

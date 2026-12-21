@@ -31,7 +31,7 @@ Speaker labels are estimates; overlap and unmatched words are marked explicitly.
 
 Each recording folder contains the transcript, raw `recognition.json`, reuse and
 completion metadata, and diagnostics. Speaker and MP3 artifacts are optional.
-URL audio is retained; local inputs are referenced. Previous results, including
+The helper retains URL audio and references local inputs. Previous results, including
 edited transcripts, move to `history/` before regeneration. Temporary `.work/`
 files are removed on success and retained on failure.
 
@@ -40,6 +40,16 @@ does not contact the platform; use `--refresh-source` for a changed recording.
 Local files use their first audio stream, so prepare another track explicitly
 when needed. One invocation handles one completed recording, without playlist
 expansion or ongoing streams.
+
+## Visual evidence
+
+Use the `words` entries' `startTime` and `endTime` in seconds to locate a
+slide or demonstration. Check that the original file has a video stream and
+matches the transcript timeline. For example, extract a frame at 6 seconds
+to a fresh task directory with `ffmpeg -nostdin -n -ss 6 -i INPUT -frames:v 1 frame.png`.
+For a change over time, compare frames on both sides. Inspect a short clip
+when stills leave the motion ambiguous. Respect local-only processing and
+avoid sending private frames to external tools without authorization.
 
 ## Recovery
 

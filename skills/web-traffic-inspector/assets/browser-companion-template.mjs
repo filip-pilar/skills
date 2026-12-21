@@ -433,9 +433,11 @@ async function main() {
           ? (CONFIG.transport === "browser" ? await executeBrowser(built, options.session) : await executeNode(built))
           : customResult;
       }
-      sendJson(response, 200, executed);
-    } catch (error) {
-      sendJson(response, 502, { error: error instanceof Error ? error.message : String(error) });
+      // Never send request details, headers, raw HTTP bodies or exception text.
+      const projected = projectResponse(requestKey, executed.response, CONFIG.mechanismKind === "page-runtime-extraction");
+      sendJson(response, 200, { response: projected });
+    } catch {
+      sendJson(response, 502, { error: "Execution failed. Check the inputs, target page and session." });
     } finally {
       busy = false;
     }

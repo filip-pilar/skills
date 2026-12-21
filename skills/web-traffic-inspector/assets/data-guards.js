@@ -6,7 +6,7 @@ const SAFE_HEADERS = new Set(['cache-control', 'content-language', 'content-leng
 
 function safeData(value, key = '', depth = 0, seen = new WeakSet()) {
   if (SECRET_KEY.test(key)) return '[REDACTED]';
-  if (depth > 20) return '[MAX DEPTH]';
+  if (depth > 20) throw new RangeError();
   if (typeof value === 'string') {
     if (/(?:^|[-_])(?:url|uri|href|link|location)(?:$|[-_])/i.test(key)) {
       try {
@@ -20,36 +20,46 @@ function safeData(value, key = '', depth = 0, seen = new WeakSet()) {
     }
     value = value.replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [REDACTED]')
       .replace(/([?&](?:authorization|credential|secret|session|token|signature|sig|private[-_]?key|api[-_]?key|access[-_]?key|key[-_]?pair[-_]?id|x[-_]?amz[-_](?:credential|signature|security[-_]?token)|nonce|ticket)=)[^&#\s"']+/gi, '$1[REDACTED]');
-    return value.length > MAX_OUTPUT_CHARS ? value.slice(0, MAX_OUTPUT_CHARS) + '[TRUNCATED]' : value;
+    if (value.length > MAX_OUTPUT_CHARS) throw new RangeError();
+    return value;
   }
   if (value === null || typeof value !== 'object') return value;
   if (seen.has(value)) return '[CIRCULAR]';
   seen.add(value);
   try {
     if (Array.isArray(value)) {
-      const items = value.slice(0, 5000).map(item => safeData(item, '', depth + 1, seen));
-      if (value.length > items.length) items.push('[TRUNCATED]');
-      return items;
+      if (value.length > 5000) throw new RangeError();
+      return value.map(item => safeData(item, '', depth + 1, seen));
     }
     const entries = Object.entries(value);
-    const output = Object.fromEntries(entries.slice(0, 5000)
+    if (entries.length > 5000) throw new RangeError();
+    return Object.fromEntries(entries
       .filter(([name]) => !/headers$/i.test(key) || SAFE_HEADERS.has(name.toLowerCase()))
       .map(([name, item]) => [name, safeData(item, name, depth + 1, seen)]));
-    if (entries.length > 5000) output._truncated = true;
-    return output;
   } finally { seen.delete(value); }
 }
 
 function safeJson(value) {
-  const text = JSON.stringify(safeData(value), null, 2);
+  let text;
+  try { text = JSON.stringify(safeData(value), null, 2); }
+  catch (error) {
+    if (error instanceof RangeError) return '{"truncated":true}';
+    throw error;
+  }
   if (text === undefined) throw new Error('No JSON result was returned.');
   if (text.length <= MAX_OUTPUT_CHARS) return text;
-  let length = Math.floor(MAX_OUTPUT_CHARS / 2);
-  for (;;) {
-    const preview = JSON.stringify({truncated: true, originalCharacters: text.length, preview: text.slice(0, length)});
-    if (preview.length <= MAX_OUTPUT_CHARS) return preview;
-    length = Math.floor(length / 2);
-  }
+  return JSON.stringify({truncated: true, originalCharacters: text.length});
+}
+
+// For HTTP proofs, select only the domain fields needed by action() here.
+function projectBody(stage, body) {
+  return Array.isArray(body) ? {count: body.length} : null;
+}
+
+function projectResponse(stage, response, pageProjection = false) {
+  const {ok, status, body} = response;
+  if (typeof ok !== 'boolean' || !Number.isInteger(status)) throw new Error('Invalid response.');
+  return {ok, status, body: ok ? (pageProjection ? body : projectBody(stage, body)) : null};
 }
 
 async function responseData(response) {

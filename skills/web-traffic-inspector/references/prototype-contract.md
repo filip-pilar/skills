@@ -44,17 +44,32 @@ not belong in specs or HTML.
 
 ## Task-specific behavior
 
-Complete `action` before testing the prototype. Check the expected domain result:
-a successful HTTP status can still contain a login page or an error object.
-For the example above:
+For HTTP responses, customize `projectBody` in the generated `demo.html` for direct
+mode or in `browser-companion.mjs` for relay and browser modes. The default
+returns only an array count or null. Select safe fields for each fixed stage
+before anything reaches the evidence panel or leaves the companion. Exclude
+request details, unrelated attributes, headers and private errors. For page
+extraction the fixed page recipe already performs this selection.
+
+Complete `action` in the demo. A login page can return HTTP 200. Check the
+domain result and return only fields suitable for display, copying and export.
+For the catalogue example, use the following functions in their respective files.
 
 ```js
+function projectBody(stage, body) {
+  if (stage !== 'main' || !Array.isArray(body?.results)) return null;
+  return body.results.map(({id, name}) => {
+    if (typeof name !== 'string' || typeof id !== 'string') throw new Error();
+    return {id, name};
+  });
+}
+
 async function action(values) {
   const response = await request('main', values);
-  if (!Array.isArray(response.body?.results)) {
-    throw new Error('Expected catalogue results; check the request and login state.');
+  if (!Array.isArray(response.body)) {
+    throw new DisplayError('Expected catalogue results. Check the request and login state.');
   }
-  return response.body.results.map(item => ({id: item.id, name: item.name}));
+  return response.body;
 }
 ```
 
@@ -70,8 +85,10 @@ buttons for returned records, then call
 button. `loadDetail` calls `request('detail', values)` and checks its domain result.
 Use returned IDs and options; do not invent or silently pick an option for the user.
 
-Keep `runAction` around each user action: it prevents concurrent runs, clears stale
-results/exports, and preserves response evidence if rendering fails. `request`
+Use `DisplayError` only with fixed messages. Keep `runAction` around each user
+action. It prevents concurrent runs, clears stale exports and preserves the
+projected result if rendering fails. Before domain verification, only status
+evidence is available. `request`
 consumes a fresh acknowledgement for each execution when `sideEffect` is true.
 Do not automatically retry ambiguous mutations. If polling is necessary, bound
 its budget, show freshness, and leave automatic polling off initially.

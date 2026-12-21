@@ -73,7 +73,8 @@
  const videoFormats=source.video_formats;
  const audioFormats=source.audio_formats;
  let state=JSON.parse(JSON.stringify(source.initial));
- let pending=false;
+ let pending=false,submitted=null;
+ const selection=()=>JSON.stringify([state.clips.map(c=>[c.start,c.end]),state.content,state.resolution,format().id]);
  const round=n=>Math.round(n);
  const stamp=n=>{const seconds=Math.round(n);return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');};
  const parse=s=>{const parts=s.trim().split(':');return parts.length<=3&&parts.every((v,i)=>/^\d+$/.test(v)&&(i===0||Number(v)<60))?parts.reduce((n,v)=>n*60+Number(v),0):NaN;};
@@ -116,7 +117,8 @@
   el('resolution').disabled=state.content==='audio';el('content').disabled=source.available_content.length===1;
   el('in').value=stamp(c.start);el('out').value=stamp(c.end);
   el('range').setAttribute('aria-label','Clip '+(state.clips.indexOf(c)+1)+' time range');
-  el('submit').disabled=pending;el('submit').textContent=state.clips.length===1?'Download clip':'Download '+state.clips.length+' clips';
+  const sent=submitted===selection();
+  el('submit').disabled=pending||sent;el('submit').textContent=sent?'Request sent':state.clips.length===1?'Download clip':'Download '+state.clips.length+' clips';
   for(const [id,value] of [['start-slider',c.start],['end-slider',c.end]]){el(id).max=source.duration;el(id).value=value;el(id).setAttribute('aria-valuetext',stamp(value));}
   el('selection').style.left=(100*c.start/source.duration)+'%';el('selection').style.width=(100*(c.end-c.start)/source.duration)+'%';
   renderTabs();
@@ -155,6 +157,8 @@
  for(const k of ['start-slider','end-slider'])el(k).addEventListener('change',save);
  el('submit').addEventListener('click',async()=>{
   if(pending||!readTimes())return;render();save();
+  const requested=selection();
+  if(submitted===requested)return;
   if(!window.openai?.sendFollowUpMessage){el('status').textContent='This host cannot send the download request.';return;}
   const f=format(),multiple=state.clips.length>1;
   const ranges=state.clips.map(c=>stamp(c.start)+'–'+(c.end===source.duration?'end':stamp(c.end)));
@@ -162,13 +166,17 @@
   const codecs=state.content==='audio'?f.audio:state.content==='video'?f.codec:f.codec+' + '+f.audio;
   const content=state.content==='audio'?'audio only':state.content==='video'?'video only':'video + audio';
   const output=(state.content==='audio'?'':state.resolution+'p ')+container+' ('+codecs+'), '+content;
-  const location=JSON.stringify(source.kind==='local'?source.local_path:source.url);
   const prompt='Use $download-media to download my selected '+(multiple?'clips':'clip')+' now.\n'+
-   (source.kind==='local'?'Local file: ':'Source: ')+location+'\n'+
+   'Source reference: '+source.reference+'\n'+
    (multiple?'Clips: '+ranges.join('; '):'Clip: '+ranges[0])+'\n'+
    'Output: '+output+'. Save '+(multiple?'each clip as a separate file ':'')+'to Downloads.';
   pending=true;render();
-  try{await window.openai.sendFollowUpMessage({title:state.clips.length===1?'Download clip':'Download '+state.clips.length+' clips',prompt});el('status').textContent='Request sent. Your download will continue in chat.';}catch{el('status').textContent='Request not sent. Try again.';}finally{pending=false;render();}
+  try{
+   await window.openai.sendFollowUpMessage({title:multiple?'Download clips':'Download clip',prompt});
+   submitted=requested;
+   el('status').textContent='Request sent. Your download will continue in chat.';
+  }catch{el('status').textContent='Check the chat for the request before trying again.';}
+  finally{pending=false;render();}
  });
  const step=[1,5,10,15,30,60,120,300,600,1800,3600].find(n=>source.duration/n<=5)||Math.ceil(source.duration/5);
  const marks=[0];for(let n=step;n<source.duration-step*.5;n+=step)marks.push(n);marks.push(source.duration);

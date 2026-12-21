@@ -83,13 +83,19 @@ function showEvidence(value) {
   evidence = safeJson(value); hasEvidence = true;
   el('evidence').textContent = evidence;
   el('copy').disabled = el('download').disabled = false;
+  if (JSON.parse(evidence).truncated) {
+    throw new DisplayError('The result exceeded the output limit. Select fewer fields or records.');
+  }
 }
 function sync() { el('run').disabled = busy || (SPEC.sideEffect && !el('ack').checked); }
 el('ack').addEventListener('change', sync);
 
+// Only fixed, locally authored messages may reach the UI.
+class DisplayError extends Error {}
+
 async function request(stage, values) {
   const acknowledged = !SPEC.sideEffect || el('ack').checked;
-  if (!acknowledged) throw new Error('Acknowledge this execution first.');
+  if (!acknowledged) throw new DisplayError('Acknowledge this execution first.');
   el('ack').checked = false; sync();
   let result;
   if (SPEC.mode === 'direct') {
@@ -104,24 +110,25 @@ async function request(stage, values) {
       body = typeof operation.body === 'string' ? operation.body : JSON.stringify(operation.body);
       if (!Object.keys(headers).some(key => key.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
     }
-    result = await responseData(await fetch(url, {method:operation.method, headers, body, credentials:operation.credentials || 'omit', redirect:'manual'}));
+    const raw = await responseData(await fetch(url, {method:operation.method, headers, body, credentials:operation.credentials || 'omit', redirect:'manual'}));
+    result = projectResponse(stage, raw);
   } else {
     if (!token) {
       const config = await fetch('/__wti/config', {cache:'no-store'});
-      if (!config.ok) throw new Error('Start the local companion and reload this page.');
+      if (!config.ok) throw new DisplayError('Start the local companion and reload this page.');
       token = (await config.json()).requestToken;
     }
     const response = await fetch('/__wti/execute', {method:'POST', headers:{'Content-Type':'application/json','X-WTI-Token':token}, body:JSON.stringify({inputs:values,requestKey:stage,acknowledged})});
     const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || 'Companion request failed.');
+    if (!response.ok) throw new DisplayError('Companion request failed. Check the inputs, target page and session.');
     if (payload.truncated) {
-      showEvidence(payload);
-      throw new Error('The response exceeded the output limit. Inspect the preview and narrow the result in the companion.');
+      showEvidence({stage, status:'output limit exceeded'});
+      throw new DisplayError('The response exceeded the output limit. Narrow the result in the companion.');
     }
     result = payload.response;
   }
-  showEvidence({stage, response:result});
-  if (!result.ok) throw new Error(`The operation returned HTTP ${result.status}.`);
+  showEvidence({stage, status:result.status, ok:result.ok});
+  if (!result.ok) throw new DisplayError(`The operation returned HTTP ${result.status}.`);
   return result;
 }
 
@@ -145,10 +152,11 @@ async function runAction(work) {
   try {
     const result = await work();
     if (result === undefined) throw new Error('The action returned no result.');
+    showEvidence({result});
     render(result); el('status').textContent = 'Completed.';
   } catch (error) {
-    const message = safeData(String(error.message || error));
-    if (!hasEvidence) showEvidence({error:message});
+    const message = error instanceof DisplayError ? error.message : 'Could not verify the result. Check the request and sign-in state.';
+    if (!hasEvidence) showEvidence({verified:false});
     el('status').dataset.error = 'true'; el('status').textContent = message;
   } finally { busy = false; el('result').setAttribute('aria-busy','false'); sync(); }
 }
